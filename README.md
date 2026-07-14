@@ -1,6 +1,21 @@
 # LMDL — Language-Model Domain Language
 
+[![CI](https://github.com/brennanmk/lmdl/actions/workflows/ci.yml/badge.svg)](https://github.com/brennanmk/lmdl/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/brennanmk/lmdl/branch/main/graph/badge.svg)](https://codecov.io/gh/brennanmk/lmdl)
+[![Docs](https://img.shields.io/badge/docs-brennanmk.github.io%2Flmdl-blue)](https://brennanmk.github.io/lmdl/)
+[![PyPI](https://img.shields.io/pypi/v/lmdl)](https://pypi.org/project/lmdl/)
+
 A meta-language for the LLM/symbolic-planner interface. LMDL lets you define a planning domain as typed, pydantic-validated JSON that LLMs can generate reliably, with PDDL as a compilation target and template-driven natural-language rendering.
+
+## Documentation
+
+Full documentation is at **<https://brennanmk.github.io/lmdl/>**.
+
+Install the latest release from [PyPI](https://pypi.org/project/lmdl/):
+
+```bash
+pip install lmdl
+```
 
 
 ## Repository layout

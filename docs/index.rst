@@ -8,6 +8,21 @@ template-driven natural-language rendering. Natural language
 descriptions can also be added to objects and actions, making it
 easier for an LLM to reason over them.
 
+Installation
+------------
+
+Install the latest release from `PyPI <https://pypi.org/project/lmdl/>`_:
+
+.. code-block:: bash
+
+   pip install lmdl
+
+This installs the ``lmdl`` package and the ``lmdl-convert`` command-line
+tool. LMDL requires Python 3.12 or newer.
+
+To install from source for development, see the ``Dev setup`` section of the
+project `README <https://github.com/brennanmk/lmdl#dev-setup>`_.
+
 .. toctree::
    :maxdepth: 2
 
