@@ -1,0 +1,3 @@
+[submodule "experiments/autoplanbench"]
+	path = experiments/autoplanbench
+	url = https://github.com/minecraft-saar/autoplanbench

@@ -1,0 +1,233 @@
+{
+  "sorts": [
+    "block"
+  ],
+  "value_types": [],
+  "primitives": {},
+  "predicates": {
+    "clear": {
+      "args": [
+        {
+          "name": "x",
+          "type": "block"
+        }
+      ],
+      "description": "Block x has nothing on top of it.",
+      "template": "block {x} has nothing on top of it"
+    },
+    "ontable": {
+      "args": [
+        {
+          "name": "x",
+          "type": "block"
+        }
+      ],
+      "description": "Block x is resting directly on the table.",
+      "template": "block {x} is on the table"
+    },
+    "handempty": {
+      "args": [],
+      "description": "The hand is not holding anything.",
+      "template": "the hand is empty"
+    },
+    "holding": {
+      "args": [
+        {
+          "name": "x",
+          "type": "block"
+        }
+      ],
+      "description": "The hand is currently holding block x.",
+      "template": "the hand is holding block {x}"
+    },
+    "on": {
+      "args": [
+        {
+          "name": "x",
+          "type": "block"
+        },
+        {
+          "name": "y",
+          "type": "block"
+        }
+      ],
+      "description": "Block x is directly on top of block y.",
+      "template": "block {x} is on top of block {y}"
+    }
+  },
+  "actions": {
+    "pick-up": {
+      "params": [
+        {
+          "name": "ob",
+          "type": "block"
+        }
+      ],
+      "description": "Pick up a clear block from the table when the hand is empty.",
+      "pre": [
+        [
+          "clear",
+          "ob"
+        ],
+        [
+          "ontable",
+          "ob"
+        ],
+        [
+          "handempty"
+        ]
+      ],
+      "add": [
+        [
+          "holding",
+          "ob"
+        ]
+      ],
+      "delete": [
+        [
+          "clear",
+          "ob"
+        ],
+        [
+          "ontable",
+          "ob"
+        ],
+        [
+          "handempty"
+        ]
+      ]
+    },
+    "put-down": {
+      "params": [
+        {
+          "name": "ob",
+          "type": "block"
+        }
+      ],
+      "description": "Put a held block down onto the table.",
+      "pre": [
+        [
+          "holding",
+          "ob"
+        ]
+      ],
+      "add": [
+        [
+          "clear",
+          "ob"
+        ],
+        [
+          "handempty"
+        ],
+        [
+          "ontable",
+          "ob"
+        ]
+      ],
+      "delete": [
+        [
+          "holding",
+          "ob"
+        ]
+      ]
+    },
+    "stack": {
+      "params": [
+        {
+          "name": "ob",
+          "type": "block"
+        },
+        {
+          "name": "underob",
+          "type": "block"
+        }
+      ],
+      "description": "Stack a held block on top of another clear block.",
+      "pre": [
+        [
+          "clear",
+          "underob"
+        ],
+        [
+          "holding",
+          "ob"
+        ]
+      ],
+      "add": [
+        [
+          "handempty"
+        ],
+        [
+          "clear",
+          "ob"
+        ],
+        [
+          "on",
+          "ob",
+          "underob"
+        ]
+      ],
+      "delete": [
+        [
+          "clear",
+          "underob"
+        ],
+        [
+          "holding",
+          "ob"
+        ]
+      ]
+    },
+    "unstack": {
+      "params": [
+        {
+          "name": "ob",
+          "type": "block"
+        },
+        {
+          "name": "underob",
+          "type": "block"
+        }
+      ],
+      "description": "Unstack a clear block from on top of another block.",
+      "pre": [
+        [
+          "on",
+          "ob",
+          "underob"
+        ],
+        [
+          "clear",
+          "ob"
+        ],
+        [
+          "handempty"
+        ]
+      ],
+      "add": [
+        [
+          "holding",
+          "ob"
+        ],
+        [
+          "clear",
+          "underob"
+        ]
+      ],
+      "delete": [
+        [
+          "on",
+          "ob",
+          "underob"
+        ],
+        [
+          "clear",
+          "ob"
+        ],
+        [
+          "handempty"
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,224 @@
+{
+  "sorts": [
+    "room",
+    "object",
+    "robot",
+    "gripper"
+  ],
+  "value_types": [],
+  "primitives": {},
+  "predicates": {
+    "at-robby": {
+      "args": [
+        {
+          "name": "r",
+          "type": "robot"
+        },
+        {
+          "name": "x",
+          "type": "room"
+        }
+      ],
+      "description": "Robot r is currently in room x.",
+      "template": "robot {r} is in room {x}"
+    },
+    "at": {
+      "args": [
+        {
+          "name": "o",
+          "type": "object"
+        },
+        {
+          "name": "x",
+          "type": "room"
+        }
+      ],
+      "description": "Object o is in room x.",
+      "template": "object {o} is in room {x}"
+    },
+    "free": {
+      "args": [
+        {
+          "name": "r",
+          "type": "robot"
+        },
+        {
+          "name": "g",
+          "type": "gripper"
+        }
+      ],
+      "description": "Gripper g of robot r is not holding anything.",
+      "template": "gripper {g} of robot {r} is free"
+    },
+    "carry": {
+      "args": [
+        {
+          "name": "r",
+          "type": "robot"
+        },
+        {
+          "name": "o",
+          "type": "object"
+        },
+        {
+          "name": "g",
+          "type": "gripper"
+        }
+      ],
+      "description": "Robot r is carrying object o in gripper g.",
+      "template": "robot {r} is carrying object {o} in gripper {g}"
+    }
+  },
+  "actions": {
+    "move": {
+      "params": [
+        {
+          "name": "r",
+          "type": "robot"
+        },
+        {
+          "name": "from",
+          "type": "room"
+        },
+        {
+          "name": "to",
+          "type": "room"
+        }
+      ],
+      "description": "Move robot r from one room to another.",
+      "pre": [
+        [
+          "at-robby",
+          "r",
+          "from"
+        ]
+      ],
+      "add": [
+        [
+          "at-robby",
+          "r",
+          "to"
+        ]
+      ],
+      "delete": [
+        [
+          "at-robby",
+          "r",
+          "from"
+        ]
+      ]
+    },
+    "pick": {
+      "params": [
+        {
+          "name": "r",
+          "type": "robot"
+        },
+        {
+          "name": "obj",
+          "type": "object"
+        },
+        {
+          "name": "room",
+          "type": "room"
+        },
+        {
+          "name": "g",
+          "type": "gripper"
+        }
+      ],
+      "description": "Pick up an object from a room using a gripper.",
+      "pre": [
+        [
+          "at",
+          "obj",
+          "room"
+        ],
+        [
+          "at-robby",
+          "r",
+          "room"
+        ],
+        [
+          "free",
+          "r",
+          "g"
+        ]
+      ],
+      "add": [
+        [
+          "carry",
+          "r",
+          "obj",
+          "g"
+        ]
+      ],
+      "delete": [
+        [
+          "at",
+          "obj",
+          "room"
+        ],
+        [
+          "free",
+          "r",
+          "g"
+        ]
+      ]
+    },
+    "drop": {
+      "params": [
+        {
+          "name": "r",
+          "type": "robot"
+        },
+        {
+          "name": "obj",
+          "type": "object"
+        },
+        {
+          "name": "room",
+          "type": "room"
+        },
+        {
+          "name": "g",
+          "type": "gripper"
+        }
+      ],
+      "description": "Drop a carried object in the current room.",
+      "pre": [
+        [
+          "carry",
+          "r",
+          "obj",
+          "g"
+        ],
+        [
+          "at-robby",
+          "r",
+          "room"
+        ]
+      ],
+      "add": [
+        [
+          "at",
+          "obj",
+          "room"
+        ],
+        [
+          "free",
+          "r",
+          "g"
+        ]
+      ],
+      "delete": [
+        [
+          "carry",
+          "r",
+          "obj",
+          "g"
+        ]
+      ]
+    }
+  }
+}

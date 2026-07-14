@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Format staged Python files with black before committing.
+#
+# Fully-staged files are formatted in place and re-staged. Partially staged
+# files (staged and working-tree versions differ) are left alone and fail the
+# commit instead, so the hook never sweeps unstaged edits into the commit.
+set -euo pipefail
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
+[ -z "$staged" ] && exit 0
+
+partial=()
+clean=()
+for f in $staged; do
+    if ! git diff --quiet -- "$f"; then
+        partial+=("$f")
+    else
+        clean+=("$f")
+    fi
+done
+
+if [ ${#clean[@]} -gt 0 ]; then
+    black -q "${clean[@]}"
+    git add "${clean[@]}"
+fi
+
+if [ ${#partial[@]} -gt 0 ]; then
+    echo "pre-commit: refusing to auto-format partially staged files:" >&2
+    printf '  %s\n' "${partial[@]}" >&2
+    echo "Stage them fully (or stash the unstaged changes) and retry." >&2
+    exit 1
+fi

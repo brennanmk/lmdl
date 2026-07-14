@@ -1,0 +1,319 @@
+{
+  "sorts": [
+    "obj",
+    "truck",
+    "airplane",
+    "location",
+    "city"
+  ],
+  "value_types": [],
+  "primitives": {},
+  "predicates": {
+    "at": {
+      "args": [
+        {
+          "name": "x",
+          "type": "obj"
+        },
+        {
+          "name": "l",
+          "type": "location"
+        }
+      ],
+      "description": "Object, truck, or airplane x is at location l.",
+      "template": "{x} is at location {l}"
+    },
+    "in": {
+      "args": [
+        {
+          "name": "x",
+          "type": "obj"
+        },
+        {
+          "name": "v",
+          "type": "obj"
+        }
+      ],
+      "description": "Object x is loaded inside vehicle v (truck or airplane).",
+      "template": "{x} is inside {v}"
+    },
+    "in-city": {
+      "args": [
+        {
+          "name": "l",
+          "type": "location"
+        },
+        {
+          "name": "c",
+          "type": "city"
+        }
+      ],
+      "description": "Location l is within city c.",
+      "template": "location {l} is in city {c}"
+    }
+  },
+  "actions": {
+    "load-truck": {
+      "params": [
+        {
+          "name": "obj",
+          "type": "obj"
+        },
+        {
+          "name": "truck",
+          "type": "truck"
+        },
+        {
+          "name": "loc",
+          "type": "location"
+        }
+      ],
+      "description": "Load an object onto a truck at the same location.",
+      "pre": [
+        [
+          "at",
+          "truck",
+          "loc"
+        ],
+        [
+          "at",
+          "obj",
+          "loc"
+        ]
+      ],
+      "add": [
+        [
+          "in",
+          "obj",
+          "truck"
+        ]
+      ],
+      "delete": [
+        [
+          "at",
+          "obj",
+          "loc"
+        ]
+      ]
+    },
+    "load-airplane": {
+      "params": [
+        {
+          "name": "obj",
+          "type": "obj"
+        },
+        {
+          "name": "airplane",
+          "type": "airplane"
+        },
+        {
+          "name": "loc",
+          "type": "location"
+        }
+      ],
+      "description": "Load an object onto an airplane at the same location.",
+      "pre": [
+        [
+          "at",
+          "obj",
+          "loc"
+        ],
+        [
+          "at",
+          "airplane",
+          "loc"
+        ]
+      ],
+      "add": [
+        [
+          "in",
+          "obj",
+          "airplane"
+        ]
+      ],
+      "delete": [
+        [
+          "at",
+          "obj",
+          "loc"
+        ]
+      ]
+    },
+    "unload-truck": {
+      "params": [
+        {
+          "name": "obj",
+          "type": "obj"
+        },
+        {
+          "name": "truck",
+          "type": "truck"
+        },
+        {
+          "name": "loc",
+          "type": "location"
+        }
+      ],
+      "description": "Unload an object from a truck at the truck's current location.",
+      "pre": [
+        [
+          "at",
+          "truck",
+          "loc"
+        ],
+        [
+          "in",
+          "obj",
+          "truck"
+        ]
+      ],
+      "add": [
+        [
+          "at",
+          "obj",
+          "loc"
+        ]
+      ],
+      "delete": [
+        [
+          "in",
+          "obj",
+          "truck"
+        ]
+      ]
+    },
+    "unload-airplane": {
+      "params": [
+        {
+          "name": "obj",
+          "type": "obj"
+        },
+        {
+          "name": "airplane",
+          "type": "airplane"
+        },
+        {
+          "name": "loc",
+          "type": "location"
+        }
+      ],
+      "description": "Unload an object from an airplane at the airplane's current location.",
+      "pre": [
+        [
+          "in",
+          "obj",
+          "airplane"
+        ],
+        [
+          "at",
+          "airplane",
+          "loc"
+        ]
+      ],
+      "add": [
+        [
+          "at",
+          "obj",
+          "loc"
+        ]
+      ],
+      "delete": [
+        [
+          "in",
+          "obj",
+          "airplane"
+        ]
+      ]
+    },
+    "drive-truck": {
+      "params": [
+        {
+          "name": "truck",
+          "type": "truck"
+        },
+        {
+          "name": "loc-from",
+          "type": "location"
+        },
+        {
+          "name": "loc-to",
+          "type": "location"
+        },
+        {
+          "name": "city",
+          "type": "city"
+        }
+      ],
+      "description": "Drive a truck between two locations within the same city.",
+      "pre": [
+        [
+          "at",
+          "truck",
+          "loc-from"
+        ],
+        [
+          "in-city",
+          "loc-from",
+          "city"
+        ],
+        [
+          "in-city",
+          "loc-to",
+          "city"
+        ]
+      ],
+      "add": [
+        [
+          "at",
+          "truck",
+          "loc-to"
+        ]
+      ],
+      "delete": [
+        [
+          "at",
+          "truck",
+          "loc-from"
+        ]
+      ]
+    },
+    "fly-airplane": {
+      "params": [
+        {
+          "name": "airplane",
+          "type": "airplane"
+        },
+        {
+          "name": "loc-from",
+          "type": "location"
+        },
+        {
+          "name": "loc-to",
+          "type": "location"
+        }
+      ],
+      "description": "Fly an airplane between two airports.",
+      "pre": [
+        [
+          "at",
+          "airplane",
+          "loc-from"
+        ]
+      ],
+      "add": [
+        [
+          "at",
+          "airplane",
+          "loc-to"
+        ]
+      ],
+      "delete": [
+        [
+          "at",
+          "airplane",
+          "loc-from"
+        ]
+      ]
+    }
+  }
+}

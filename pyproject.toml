@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lmdl"
+version = "0.1.0"
+description = "Language-Model Domain Language: planning domains as typed, pydantic-validated JSON with PDDL compilation and template-driven NL rendering"
+readme = "README.md"
+license = "CC-BY-4.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic",
+]
+
+[project.urls]
+Repository = "https://github.com/brennanmk/lmdl"
+
+[project.optional-dependencies]
+docs = [
+    "sphinx",
+    "furo",
+]
+
+[project.scripts]
+lmdl-convert = "lmdl.convert:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["lmdl*"]
+
+[tool.pytest.ini_options]
+# Tests import the repo-local experiment suite (experiments.harness), which is
+# intentionally not part of the installed lmdl package.
+pythonpath = ["."]

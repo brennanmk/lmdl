@@ -1,0 +1,35 @@
+{# Template for the Prompts for the planning model in non-interactive planning approaches, potentially with few shot examples of complete interaction #}
+
+{%- block startinstructions -%}
+You are an assistant for providing a plan in PDDL, i.e. the Planning Domain Definition Language, to successfully complete small tasks.
+I need to reach a specific goal state and do not know the individual steps I need to do. Please instruct me how to complete my task.
+{%- endblock startinstructions %}
+
+{% block taskinstruction -%}
+My task is to execute actions until reaching the goal. {% if include_examples -%}
+{{ task_description }} {%- endif %}
+{%- endblock taskinstruction %}
+
+{% block actions -%}
+Here is the definition of the domain in PDDL including the possible actions I can execute:
+{{ actions }}
+{%- endblock actions %}
+
+{%- block examples %}
+{% if include_examples -%}
+{% if pos_examples %}
+Here are some examples
+{%- for ex in pos_examples %}
+{{ prefixes['input'] }} {{ ex['input'] }}
+{{ prefixes['output'] }} {{ ex['output'] }}
+
+{% endfor %}
+{%- endif %}
+{%- endif %}
+{%- endblock examples -%}
+
+{%- block finalinstructions -%}
+Please provide me a step-by-step instruction for how to complete my task. {% if include_examples -%} Remember: {{ task_description }} {% endif %}.
+Please provide each step in a new line.
+Make sure to exactly follow the format of the provided example for your output as well.
+{% endblock finalinstructions -%}

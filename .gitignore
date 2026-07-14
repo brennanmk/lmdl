@@ -1,0 +1,52 @@
+# Python bytecode and packaging artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.eggs/
+dist/
+build/
+*.pth
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+.direnv/
+.env.local
+
+# Experiment outputs
+results/
+
+# Built documentation
+docs/_build/
+docs/_generated/
+
+# Editors and IDEs
+*~
+\#*\#
+.\#*
+*.swp
+*.swo
+*.swn
+.vscode/
+.idea/
+
+# OS cruft
+.DS_Store
+Thumbs.db
+
+# Agentic tool state (Claude Code, Cursor, Aider, Codex, Gemini, ...)
+**/.claude/
+**/.cursor/
+**/.codex/
+**/.gemini/
+**/.aider*
+.cursorrules
