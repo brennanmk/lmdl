@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Dict, FrozenSet, List, Optional, Tuple
+from typing import Dict, FrozenSet, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,11 +19,35 @@ from pydantic import BaseModel, ConfigDict, Field
 class PrimitiveRegistry(BaseModel):
     """The object-sort table the planner and PDDL compiler use.
 
-    Only ``sorts`` live here; subclasses may add further vocabulary.
+    ``sorts`` lists every sort; ``supertypes`` optionally records a type
+    hierarchy as a ``subtype -> immediate supertype`` map (PDDL ``:typing``).
+    A flat domain leaves ``supertypes`` empty, so existing profiles are
+    unaffected. Subclasses may add further vocabulary.
     """
 
     model_config = ConfigDict(extra="ignore")
     sorts: List[str]
+    supertypes: Dict[str, str] = Field(default_factory=dict)
+
+    def is_subtype(self, sub: str, sup: str) -> bool:
+        """Whether ``sub`` is ``sup`` or a (transitive) subtype of it.
+
+        Every sort is a subtype of itself; a flat registry (no
+        ``supertypes``) makes this exact-match only. Used to decide whether an
+        object of one sort may fill a slot declared with another.
+
+        :param sub: The candidate subtype (e.g. an object's sort).
+        :param sup: The required supertype (e.g. a parameter's sort).
+        :returns: ``True`` when ``sub`` is compatible with ``sup``.
+        """
+        seen = set()
+        cur = sub
+        while cur is not None and cur not in seen:
+            if cur == sup:
+                return True
+            seen.add(cur)
+            cur = self.supertypes.get(cur)
+        return False
 
 
 class PredicateArg(BaseModel):
@@ -61,16 +85,96 @@ class ActionParam(BaseModel):
     type: str = "entity"
 
 
+class CondEffect(BaseModel):
+    """A conditional effect: apply ``add``/``delete`` only ``when`` all its
+    condition atoms hold in the pre-state (PDDL ``:conditional-effects``).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+    when: List[AtomTemplate] = Field(default_factory=list)
+    add: List[AtomTemplate] = Field(default_factory=list)
+    delete: List[AtomTemplate] = Field(default_factory=list)
+
+
+class FunctionSpec(BaseModel):
+    """A numeric state variable (PDDL ``:numeric-fluents`` ``(:functions ...)``).
+
+    Like a predicate but numeric-valued; ``args`` are its typed argument slots.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+    name: str
+    args: List[PredicateArg] = Field(default_factory=list)
+    description: str = ""
+
+
+# A function term ``[func_name, *vars]`` (lifted) or ``[func_name, *objects]``
+# (ground); the numeric counterpart of an atom template / ground atom.
+FunctionTerm = List[str]
+# The right-hand side of a numeric comparison or assignment: a constant or a
+# function term whose value is looked up in the numeric state.
+NumericOperand = Union[float, FunctionTerm]
+
+
+class NumericCondition(BaseModel):
+    """A numeric precondition, e.g. ``(>= (fuel ?t) 10)``.
+
+    ``lhs`` is a function term, ``op`` a comparison in
+    ``>=, <=, >, <, =``, and ``rhs`` a constant or another function term.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+    op: str
+    lhs: FunctionTerm
+    rhs: NumericOperand
+
+
+class NumericEffect(BaseModel):
+    """A numeric effect, e.g. ``(decrease (fuel ?t) 5)``.
+
+    ``op`` is one of ``assign, increase, decrease, scale-up, scale-down``;
+    ``lhs`` the function term updated; ``rhs`` a constant or function term.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+    op: str
+    lhs: FunctionTerm
+    rhs: NumericOperand
+
+
+class NumericInit(BaseModel):
+    """A problem's initial numeric assignment, e.g. ``(= (fuel truck1) 50)``.
+
+    ``func`` is a *ground* function term ``[name, *objects]``.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+    func: FunctionTerm
+    value: float
+
+
 class ActionSpec(BaseModel):
-    """A planning-level action."""
+    """A planning-level action.
+
+    ``cost`` is the action's contribution to plan cost (PDDL ``:action-costs``,
+    compiled to ``(increase (total-cost) cost)``). ``None`` means the action
+    declares no cost, so cost-unaware (pure STRIPS) domains are unchanged.
+    ``neg_pre`` holds negative preconditions and ``cond_effects`` conditional
+    effects; both default empty, so pure STRIPS actions are unaffected.
+    """
 
     model_config = ConfigDict(extra="ignore")
     name: str
     params: List[ActionParam]
     description: str = ""
     pre: List[AtomTemplate] = Field(default_factory=list)
+    neg_pre: List[AtomTemplate] = Field(default_factory=list)
     add: List[AtomTemplate] = Field(default_factory=list)
     delete: List[AtomTemplate] = Field(default_factory=list)
+    cond_effects: List[CondEffect] = Field(default_factory=list)
+    num_pre: List[NumericCondition] = Field(default_factory=list)
+    num_effects: List[NumericEffect] = Field(default_factory=list)
+    cost: Optional[float] = None
 
 
 class DomainSchema(BaseModel):
@@ -83,6 +187,7 @@ class DomainSchema(BaseModel):
     model_config = ConfigDict(extra="ignore")
     registry: PrimitiveRegistry
     predicates: Dict[str, PredicateSpec] = Field(default_factory=dict)
+    functions: Dict[str, FunctionSpec] = Field(default_factory=dict)
     actions: Dict[str, ActionSpec] = Field(default_factory=dict)
 
     def add_predicate(self, pred: PredicateSpec) -> None:
@@ -121,7 +226,15 @@ class ProblemSpec(BaseModel):
     domain: str = ""
     objects: Dict[str, str] = Field(default_factory=dict)  # object name -> sort
     init: List[GroundAtom] = Field(default_factory=list)
+    init_num: List[NumericInit] = Field(default_factory=list)
     goal: List[GroundAtom] = Field(default_factory=list)
+
+    def init_numeric(self) -> Dict[Tuple[str, ...], float]:
+        """The initial numeric assignments as a ground-term -> value map.
+
+        :returns: ``{(func, *objects): value}`` for the numeric simulator.
+        """
+        return {tuple(a.func): a.value for a in self.init_num}
 
     def init_atoms(self) -> FrozenSet[Tuple[str, ...]]:
         """The initial state as hashable tuple atoms (the simulator's State).
@@ -172,6 +285,15 @@ def domain_profile_json_schema() -> dict:
     """
 
     def _without_name(model_schema: dict) -> dict:
+        """Drop the ``name`` property from a model's JSON Schema.
+
+        The profile format keys specs by name, so the name lives in the JSON
+        key rather than the value; this strips it (and its ``required`` entry)
+        from the per-value schema.
+
+        :param model_schema: The model's JSON Schema, mutated in place.
+        :returns: The schema without its ``name`` property.
+        """
         model_schema["properties"].pop("name")
         required = [r for r in model_schema.get("required", []) if r != "name"]
         if required:
@@ -181,17 +303,30 @@ def domain_profile_json_schema() -> dict:
         return model_schema
 
     pred = PredicateSpec.model_json_schema()
+    func = FunctionSpec.model_json_schema()
     act = ActionSpec.model_json_schema()
-    defs = {**pred.pop("$defs", {}), **act.pop("$defs", {})}
+    defs = {
+        **pred.pop("$defs", {}),
+        **func.pop("$defs", {}),
+        **act.pop("$defs", {}),
+    }
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "LMDL domain profile",
         "type": "object",
         "properties": {
             "sorts": {"type": "array", "items": {"type": "string"}},
+            "supertypes": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+            },
             "predicates": {
                 "type": "object",
                 "additionalProperties": _without_name(pred),
+            },
+            "functions": {
+                "type": "object",
+                "additionalProperties": _without_name(func),
             },
             "actions": {
                 "type": "object",
@@ -213,16 +348,28 @@ def load_domain_schema(domain_path: Path) -> DomainSchema:
     :returns: The domain's sorts, predicates, and actions.
     """
     raw = json.loads(domain_path.read_text())
-    registry = PrimitiveRegistry(sorts=list(raw.get("sorts", [])))
+    registry = PrimitiveRegistry(
+        sorts=list(raw.get("sorts", [])),
+        supertypes=dict(raw.get("supertypes", {})),
+    )
     predicates = {
         name: PredicateSpec.model_validate({"name": name, **spec})
         for name, spec in raw.get("predicates", {}).items()
+    }
+    functions = {
+        name: FunctionSpec.model_validate({"name": name, **spec})
+        for name, spec in raw.get("functions", {}).items()
     }
     actions = {
         name: ActionSpec.model_validate({"name": name, **spec})
         for name, spec in raw.get("actions", {}).items()
     }
-    return DomainSchema(registry=registry, predicates=predicates, actions=actions)
+    return DomainSchema(
+        registry=registry,
+        predicates=predicates,
+        functions=functions,
+        actions=actions,
+    )
 
 
 def dumps_domain_schema(schema: DomainSchema) -> str:
@@ -242,21 +389,37 @@ def dumps_domain_schema(schema: DomainSchema) -> str:
         }
         for name, p in schema.predicates.items()
     }
-    acts = {
-        name: {
+    acts = {}
+    for name, a in schema.actions.items():
+        entry = {
             "params": [pp.model_dump() for pp in a.params],
             "description": a.description,
             "pre": a.pre,
             "add": a.add,
             "delete": a.delete,
         }
-        for name, a in schema.actions.items()
+        if a.neg_pre:
+            entry["neg_pre"] = a.neg_pre
+        if a.cond_effects:
+            entry["cond_effects"] = [ce.model_dump() for ce in a.cond_effects]
+        if a.num_pre:
+            entry["num_pre"] = [c.model_dump() for c in a.num_pre]
+        if a.num_effects:
+            entry["num_effects"] = [e.model_dump() for e in a.num_effects]
+        if a.cost is not None:
+            entry["cost"] = a.cost
+        acts[name] = entry
+    funcs = {
+        name: {"args": [a.model_dump() for a in f.args], "description": f.description}
+        for name, f in schema.functions.items()
     }
     payload = {
         "sorts": schema.registry.sorts,
+        "supertypes": schema.registry.supertypes,
         "value_types": [],
         "primitives": {},
         "predicates": preds,
+        "functions": funcs,
         "actions": acts,
     }
     return json.dumps(payload, indent=2)

@@ -12,7 +12,6 @@ from llm_planning.batch_requests import (
 from set_env import set_env_vars
 from utils.paths import CONFIG_DIR, PROJ_DIR
 
-
 # Retrieve api key
 set_env_vars()
 openai.api_key = os.environ["OPENAI_API_KEY"]

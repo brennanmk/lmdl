@@ -2,7 +2,6 @@ from diskcache import Cache
 from typing import Union
 from .openai_models import OpenAIChatModel
 
-
 """
 "Dummy" LLM model class that is used to create the correct format and content for the 
 batch API requests by creating the same initial history as created when making

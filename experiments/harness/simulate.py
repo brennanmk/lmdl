@@ -51,6 +51,29 @@ def simulate_plan(
     return True, None
 
 
+def plan_cost(schema: DomainSchema, steps: List[Dict]) -> float:
+    """Total cost of a plan under the schema's action costs.
+
+    When any action declares a ``cost`` the plan cost is the sum of the
+    executed actions' costs (a costless action contributes 0, matching a PDDL
+    ``:action-costs`` domain where it has no ``increase`` effect). When *no*
+    action declares a cost the domain is pure STRIPS, so cost falls back to
+    plan length (unit cost per step).
+
+    :param schema: The domain supplying action costs.
+    :param steps: The plan steps as ``{"action": name, "bindings": {...}}``.
+    :returns: The plan's total cost.
+    """
+    if not any(a.cost is not None for a in schema.actions.values()):
+        return float(len(steps))
+    total = 0.0
+    for step in steps:
+        action = schema.actions.get(step["action"])
+        if action is not None and action.cost is not None:
+            total += action.cost
+    return total
+
+
 def _apply(
     schema: DomainSchema,
     state: State,
@@ -76,12 +99,24 @@ def _apply(
 
     if any(ground(t) not in state for t in action.pre):
         return None
+    if any(ground(t) in state for t in action.neg_pre):
+        return None
+
+    # Collect unconditional effects plus any conditional effects whose
+    # conditions hold in the pre-state, then apply them simultaneously
+    # (delete before add, so adds win a same-atom conflict, per PDDL).
+    deletes = [ground(t) for t in action.delete]
+    adds = [ground(t) for t in action.add]
+    for ce in action.cond_effects:
+        if all(ground(t) in state for t in ce.when):
+            deletes.extend(ground(t) for t in ce.delete)
+            adds.extend(ground(t) for t in ce.add)
 
     s = set(state)
-    for t in action.delete:
-        s.discard(ground(t))
-    for t in action.add:
-        s.add(ground(t))
+    for atom in deletes:
+        s.discard(atom)
+    for atom in adds:
+        s.add(atom)
     return frozenset(s)
 
 
@@ -104,6 +139,8 @@ def _failed_preconditions(
         """Ground an atom template with the step's bindings."""
         return (t[0],) + tuple(bindings.get(v, v) for v in t[1:])
 
-    return [format_atom(ground(t)) for t in action.pre if ground(t) not in state] or [
-        "(all preconditions)"
+    failed = [format_atom(ground(t)) for t in action.pre if ground(t) not in state]
+    failed += [
+        f"not {format_atom(ground(t))}" for t in action.neg_pre if ground(t) in state
     ]
+    return failed or ["(all preconditions)"]

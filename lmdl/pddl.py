@@ -27,6 +27,7 @@ from lmdl.schema import (
     ActionSpec,
     AtomTemplate,
     DomainSchema,
+    FunctionSpec,
     PredicateSpec,
     PrimitiveRegistry,
     ProblemSpec,
@@ -46,21 +47,77 @@ def build_domain(schema: DomainSchema, name: str = "domain") -> str:
     :param name: The domain name written into the PDDL header.
     :returns: The complete ``(define (domain ...))`` text.
     """
+    has_costs = any(a.cost is not None for a in schema.actions.values())
+    has_neg = any(a.neg_pre for a in schema.actions.values())
+    has_cond = any(a.cond_effects for a in schema.actions.values())
+    has_numeric = bool(schema.functions)
+    requirements = (
+        "  (:requirements :strips :typing"
+        + (" :negative-preconditions" if has_neg else "")
+        + (" :conditional-effects" if has_cond else "")
+        + (" :numeric-fluents" if has_numeric else "")
+        + (" :action-costs" if has_costs else "")
+        + ")"
+    )
     lines = [
         f"(define (domain {name})",
-        "  (:requirements :strips :typing)",
-        f"  (:types {' '.join(schema.registry.sorts)})",
+        requirements,
+        f"  (:types {_types_pddl(schema.registry)})",
         "  (:predicates",
     ]
     for pred in schema.predicates.values():
         lines.append(f"    {_typed_args(pred.name, pred.args)}")
     lines.append("  )")
+    if has_numeric or has_costs:
+        lines.append("  (:functions")
+        for func in schema.functions.values():
+            lines.append(f"    {_typed_args(func.name, func.args)}")
+        if has_costs:
+            lines.append("    (total-cost)")
+        lines.append("  )")
 
     for action in schema.actions.values():
         lines.append(_action_pddl(action))
 
     lines.append(")")
     return "\n".join(lines)
+
+
+def _fmt_number(value: float) -> str:
+    """Render a number without a trailing ``.0`` when it is integral.
+
+    :param value: The number to format.
+    :returns: ``"3"`` for ``3.0``, ``"2.5"`` for ``2.5``.
+    """
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def _types_pddl(registry) -> str:
+    """Render the ``(:types ...)`` body, grouping subtypes under supertypes.
+
+    Types sharing a supertype are grouped as ``a b - super``; types with no
+    declared supertype are listed bare. A flat registry yields a plain list,
+    identical to the pre-hierarchy output.
+
+    :param registry: The :class:`~lmdl.schema.PrimitiveRegistry` to render.
+    :returns: The space-separated types body.
+    """
+    supertypes = registry.supertypes
+    if not supertypes:
+        return " ".join(registry.sorts)
+    grouped: Dict[str, List[str]] = {}
+    for sort in registry.sorts:
+        parent = supertypes.get(sort)
+        if parent is not None:
+            grouped.setdefault(parent, []).append(sort)
+    parts = [f"{' '.join(subs)} - {parent}" for parent, subs in grouped.items()]
+    # A root type (no parent) still needs declaring, unless it was already
+    # introduced as the supertype on the right of a group.
+    emitted = set(grouped)
+    bare = [s for s in registry.sorts if supertypes.get(s) is None and s not in emitted]
+    if bare:
+        parts.append(" ".join(bare))
+    return " ".join(parts)
 
 
 def _typed_args(name: str, params: List) -> str:
@@ -75,6 +132,48 @@ def _typed_args(name: str, params: List) -> str:
         return f"({name})"
     args = " ".join(f"?{p.name} - {p.type}" for p in params)
     return f"({name} {args})"
+
+
+def _operand_pddl(operand) -> str:
+    """Render a numeric operand: a constant, or a ``(func ?a)`` term.
+
+    :param operand: A number or a lifted function term ``[name, *vars]``.
+    :returns: The operand as PDDL text.
+    """
+    if isinstance(operand, (int, float)):
+        return _fmt_number(operand)
+    return _atom_pddl(operand)
+
+
+def _num_condition_pddl(cond) -> str:
+    """Render a numeric precondition as ``(op lhs rhs)``, e.g. ``(>= (fuel ?t) 10)``.
+
+    :param cond: The :class:`~lmdl.schema.NumericCondition` to render.
+    :returns: The comparison as PDDL text.
+    """
+    return f"({cond.op} {_atom_pddl(cond.lhs)} {_operand_pddl(cond.rhs)})"
+
+
+def _num_effect_pddl(eff) -> str:
+    """Render a numeric effect as ``(op lhs rhs)``, e.g. ``(decrease (fuel ?t) 5)``.
+
+    :param eff: The :class:`~lmdl.schema.NumericEffect` to render.
+    :returns: The assignment as PDDL text.
+    """
+    return f"({eff.op} {_atom_pddl(eff.lhs)} {_operand_pddl(eff.rhs)})"
+
+
+def _cond_effect_pddl(ce) -> str:
+    """Render a conditional effect as ``(when (and <cond>) (and <effect>))``.
+
+    :param ce: The :class:`~lmdl.schema.CondEffect` to render.
+    :returns: The ``(when ...)`` form as PDDL text.
+    """
+    cond = " ".join(_atom_pddl(t) for t in ce.when)
+    adds = " ".join(_atom_pddl(t) for t in ce.add)
+    dels = " ".join(f"(not {_atom_pddl(t)})" for t in ce.delete)
+    effect = " ".join(filter(None, [adds, dels]))
+    return f"(when (and {cond}) (and {effect}))"
 
 
 def _atom_pddl(t: AtomTemplate) -> str:
@@ -95,10 +194,20 @@ def _action_pddl(action: ActionSpec) -> str:
     :returns: The action block as PDDL text.
     """
     params = " ".join(f"?{p.name} - {p.type}" for p in action.params)
-    pre = " ".join(_atom_pddl(t) for t in action.pre) or ""
+    pos = " ".join(_atom_pddl(t) for t in action.pre)
+    neg = " ".join(f"(not {_atom_pddl(t)})" for t in action.neg_pre)
+    nums = " ".join(_num_condition_pddl(c) for c in action.num_pre)
+    pre = " ".join(filter(None, [pos, neg, nums]))
     adds = " ".join(_atom_pddl(t) for t in action.add)
     dels = " ".join(f"(not {_atom_pddl(t)})" for t in action.delete)
-    eff = " ".join(filter(None, [adds, dels]))
+    conds = " ".join(_cond_effect_pddl(ce) for ce in action.cond_effects)
+    numeff = " ".join(_num_effect_pddl(e) for e in action.num_effects)
+    cost = (
+        f"(increase (total-cost) {_fmt_number(action.cost)})"
+        if action.cost is not None
+        else ""
+    )
+    eff = " ".join(filter(None, [adds, dels, conds, numeff, cost]))
     return (
         f"  (:action {action.name}\n"
         f"    :parameters ({params})\n"
@@ -196,13 +305,18 @@ def domain_from_pddl(text: str) -> DomainSchema:
     if re.search(r"\(\s*define\s*\(\s*domain\b", text, re.IGNORECASE) is None:
         raise ValueError("no (define (domain ...)) found")
     types = domain_types_from_pddl(text)
+    hierarchy = domain_type_hierarchy(text)
     actions: Dict[str, ActionSpec] = {}
     for block in _action_blocks(text):
         action = action_from_pddl(block)
         actions[action.name] = action
     return DomainSchema(
-        registry=PrimitiveRegistry(sorts=types if types is not None else ["object"]),
+        registry=PrimitiveRegistry(
+            sorts=types if types is not None else ["object"],
+            supertypes=hierarchy,
+        ),
         predicates=predicates_from_pddl(text),
+        functions=functions_from_pddl(text),
         actions=actions,
     )
 
@@ -293,6 +407,36 @@ def domain_types_from_pddl(domain_text: str) -> Optional[List[str]]:
     return [t.lower() for t in sexp[1:] if isinstance(t, str) and t != "-"]
 
 
+def domain_type_hierarchy(domain_text: str) -> Dict[str, str]:
+    """Extract the ``subtype -> immediate supertype`` map from ``(:types ...)``.
+
+    PDDL groups subtypes before ``- supertype``: ``truck airplane - vehicle``
+    means both map to ``vehicle``. Bare types with no ``- supertype`` (and the
+    implicit ``object`` root) have no entry.
+
+    :param domain_text: The full PDDL domain text.
+    :returns: The subtype-to-supertype map (empty when untyped or flat).
+    """
+    m = re.search(r"\(\s*:types\b", domain_text, re.IGNORECASE)
+    if m is None:
+        return {}
+    tokens = [t for t in parse_sexp(domain_text[m.start() :])[1:] if isinstance(t, str)]
+    hierarchy: Dict[str, str] = {}
+    pending: List[str] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i] == "-":
+            supertype = tokens[i + 1].lower()
+            for sub in pending:
+                hierarchy[sub] = supertype
+            pending = []
+            i += 2
+        else:
+            pending.append(tokens[i].lower())
+            i += 1
+    return hierarchy
+
+
 def action_from_pddl(text: str) -> ActionSpec:
     """Parse a single ``(:action ...)`` block into an :class:`ActionSpec`.
 
@@ -330,9 +474,24 @@ def action_from_pddl(text: str) -> ActionSpec:
         {"name": n, "type": t}
         for n, t in _typed_var_list(sections.get(":parameters", []), ":parameters")
     ]
-    pre = _condition_atoms(sections.get(":precondition"), ":precondition")
+    pre, neg_pre = _condition_atoms(sections.get(":precondition"), ":precondition")
     add, delete = _effect_atoms(sections.get(":effect"))
-    return ActionSpec(name=name, params=params, pre=pre, add=add, delete=delete)
+    cond_effects = _cond_effects_from_pddl(sections.get(":effect"))
+    num_pre = _num_conditions(sections.get(":precondition"))
+    num_effects = _num_effects(sections.get(":effect"))
+    cost = _effect_cost(sections.get(":effect"))
+    return ActionSpec(
+        name=name,
+        params=params,
+        pre=pre,
+        neg_pre=neg_pre,
+        add=add,
+        delete=delete,
+        cond_effects=cond_effects,
+        num_pre=num_pre,
+        num_effects=num_effects,
+        cost=cost,
+    )
 
 
 def predicates_from_pddl(text: str) -> Dict[str, PredicateSpec]:
@@ -429,27 +588,145 @@ def _atom_from_sexp(node: Sexp, where: str) -> List[str]:
     return [node[0].lower()] + [a.lstrip("?").lower() for a in node[1:]]
 
 
-def _condition_atoms(node: Optional[Sexp], where: str) -> List[List[str]]:
-    """Flatten a precondition into atom templates. STRIPS only.
+def _condition_atoms(
+    node: Optional[Sexp], where: str
+) -> Tuple[List[List[str]], List[List[str]]]:
+    """Flatten a precondition into positive and negative atom templates.
 
     :param node: The precondition expression: an ``(and ...)`` form, a bare
-        atom, or ``None`` when the section is absent.
+        atom, a ``(not atom)``, or ``None`` when the section is absent.
     :param where: The enclosing construct, for error messages.
-    :returns: The precondition's atom templates.
-    :raises ValueError: On non-STRIPS connectives (``not``, ``or``, ...).
+    :returns: The ``(positive, negative)`` atom templates. Negative atoms come
+        from ``(not ...)`` (PDDL ``:negative-preconditions``).
+    :raises ValueError: On unsupported connectives (``or``, ``when``, ...) or a
+        malformed ``(not ...)``.
     """
     if node is None:
-        return []
+        return [], []
     if isinstance(node, str):
         raise ValueError(f"{where}: expected a parenthesized expression")
     children = node[1:] if _is_and(node) else [node]
-    atoms = []
+    pos, neg = [], []
     for child in children:
+        head = child[0].lower() if (not isinstance(child, str) and child) else ""
+        if head in _COMPARISON_OPS:
+            continue  # numeric comparison; handled by _num_conditions
+        if head == "not":
+            if len(child) != 2:
+                raise ValueError(f"{where}: malformed (not ...)")
+            neg.append(_atom_from_sexp(child[1], where))
+            continue
         atom = _atom_from_sexp(child, where)
-        if atom[0] in ("not", "or", "when", "forall", "exists"):
-            raise ValueError(f"{where}: {atom[0]!r} is not supported (STRIPS only)")
-        atoms.append(atom)
-    return atoms
+        if atom[0] in ("or", "when", "forall", "exists"):
+            raise ValueError(f"{where}: {atom[0]!r} is not supported")
+        pos.append(atom)
+    return pos, neg
+
+
+_COMPARISON_OPS = {">=", "<=", ">", "<", "="}
+
+
+def _parse_operand(node: Sexp) -> "Union[float, List[str]]":
+    """Parse a numeric operand: a literal number or a ``(func ?a)`` term.
+
+    :param node: The operand s-expression.
+    :returns: The constant as a float, or the function term as ``[name, *args]``.
+    :raises ValueError: If a bare token is not a number.
+    """
+    if isinstance(node, str):
+        try:
+            return float(node)
+        except ValueError:
+            raise ValueError(f"numeric operand: expected a number, got {node!r}")
+    return _atom_from_sexp(node, "numeric operand")
+
+
+def _num_conditions(node: Optional[Sexp]) -> List[dict]:
+    """Extract numeric comparisons ``(op (func ?a) rhs)`` from a precondition.
+
+    :param node: The action's ``:precondition`` expression.
+    :returns: One ``{"op", "lhs", "rhs"}`` dict per comparison.
+    """
+    if node is None or isinstance(node, str):
+        return []
+    children = node[1:] if _is_and(node) else [node]
+    out: List[dict] = []
+    for child in children:
+        head = child[0].lower() if (not isinstance(child, str) and child) else ""
+        if head not in _COMPARISON_OPS:
+            continue
+        if len(child) != 3:
+            raise ValueError(f":precondition: malformed comparison {head!r}")
+        out.append(
+            {
+                "op": head,
+                "lhs": _atom_from_sexp(child[1], "numeric precondition"),
+                "rhs": _parse_operand(child[2]),
+            }
+        )
+    return out
+
+
+def _num_effects(node: Optional[Sexp]) -> List[dict]:
+    """Extract numeric effects ``(op (func ?a) rhs)`` from an effect.
+
+    The ``(increase (total-cost) n)`` form is skipped -- it is an action cost,
+    parsed by :func:`_effect_cost`, not a general numeric effect.
+
+    :param node: The action's ``:effect`` expression.
+    :returns: One ``{"op", "lhs", "rhs"}`` dict per numeric effect.
+    """
+    if node is None or isinstance(node, str):
+        return []
+    children = node[1:] if _is_and(node) else [node]
+    out: List[dict] = []
+    for child in children:
+        head = child[0].lower() if (not isinstance(child, str) and child) else ""
+        if head not in _NUMERIC_EFFECT_OPS:
+            continue
+        lhs = child[1]
+        if isinstance(lhs, list) and lhs and str(lhs[0]).lower() == "total-cost":
+            continue  # action cost, not a general numeric effect
+        if len(child) != 3:
+            raise ValueError(f":effect: malformed numeric effect {head!r}")
+        out.append(
+            {
+                "op": head,
+                "lhs": _atom_from_sexp(lhs, "numeric effect"),
+                "rhs": _parse_operand(child[2]),
+            }
+        )
+    return out
+
+
+def functions_from_pddl(text: str) -> Dict[str, FunctionSpec]:
+    """Parse a ``(:functions ...)`` block into ``{name: FunctionSpec}``.
+
+    The implicit ``total-cost`` function and ``- number`` type annotations are
+    skipped; ``total-cost`` is modelled as an action cost, not a fluent.
+
+    :param text: Text containing a ``(:functions ...)`` block.
+    :returns: The declared functions keyed by lowercased name (empty when the
+        block is absent).
+    """
+    m = re.search(r"\(\s*:functions\b", text, re.IGNORECASE)
+    if m is None:
+        return {}
+    sexp = parse_sexp(text[m.start() :])
+    out: Dict[str, FunctionSpec] = {}
+    for decl in sexp[1:]:
+        if isinstance(decl, str):
+            continue  # a `- number` type annotation between declarations
+        if not decl or not isinstance(decl[0], str):
+            raise ValueError("function declaration is missing a name")
+        name = decl[0].lower()
+        if name == "total-cost":
+            continue
+        args = _typed_var_list(decl[1:], f"function {name}")
+        out[name] = FunctionSpec(
+            name=name, args=[{"name": n, "type": t} for n, t in args]
+        )
+    return out
 
 
 def _effect_atoms(node: Optional[Sexp]) -> Tuple[List[List[str]], List[List[str]]]:
@@ -467,18 +744,71 @@ def _effect_atoms(node: Optional[Sexp]) -> Tuple[List[List[str]], List[List[str]
     children = node[1:] if _is_and(node) else [node]
     add, delete = [], []
     for child in children:
-        if (
-            not isinstance(child, str)
-            and child
-            and isinstance(child[0], str)
-            and child[0].lower() == "not"
-        ):
+        head = child[0].lower() if (not isinstance(child, str) and child) else ""
+        if head in _NUMERIC_EFFECT_OPS or head == "when":
+            continue  # numeric / conditional effects are handled separately
+        if head == "not":
             if len(child) != 2:
                 raise ValueError(":effect: malformed (not ...)")
             delete.append(_atom_from_sexp(child[1], ":effect"))
         else:
             add.append(_atom_from_sexp(child, ":effect"))
     return add, delete
+
+
+_NUMERIC_EFFECT_OPS = {"increase", "decrease", "assign", "scale-up", "scale-down"}
+
+
+def _cond_effects_from_pddl(node: Optional[Sexp]) -> List[dict]:
+    """Extract ``(when (and cond) (and effect))`` conditional effects.
+
+    :param node: The action's ``:effect`` expression.
+    :returns: One ``{"when", "add", "delete"}`` dict per conditional effect.
+    :raises ValueError: On a malformed ``(when ...)`` or a negated condition
+        (only positive ``when`` conditions are supported).
+    """
+    if node is None or isinstance(node, str):
+        return []
+    children = node[1:] if _is_and(node) else [node]
+    out: List[dict] = []
+    for child in children:
+        head = child[0].lower() if (not isinstance(child, str) and child) else ""
+        if head != "when":
+            continue
+        if len(child) != 3:
+            raise ValueError(":effect: malformed (when ...)")
+        cond_pos, cond_neg = _condition_atoms(child[1], ":effect (when ...)")
+        if cond_neg:
+            raise ValueError(":effect (when ...): negated conditions unsupported")
+        add, delete = _effect_atoms(child[2])
+        out.append({"when": cond_pos, "add": add, "delete": delete})
+    return out
+
+
+def _effect_cost(node: Optional[Sexp]) -> Optional[float]:
+    """Extract an action's ``(increase (total-cost) n)`` contribution, if any.
+
+    :param node: The action's ``:effect`` expression.
+    :returns: The cost increment, or ``None`` when the action declares no cost.
+    """
+    if node is None or isinstance(node, str):
+        return None
+    children = node[1:] if _is_and(node) else [node]
+    for child in children:
+        if (
+            not isinstance(child, str)
+            and len(child) == 3
+            and isinstance(child[0], str)
+            and child[0].lower() == "increase"
+            and isinstance(child[1], list)
+            and child[1]
+            and str(child[1][0]).lower() == "total-cost"
+        ):
+            try:
+                return float(child[2])
+            except (TypeError, ValueError):
+                return None
+    return None
 
 
 _PDDL_KEYWORDS = {

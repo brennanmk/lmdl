@@ -8,6 +8,11 @@ template-driven natural-language rendering. Natural language
 descriptions can also be added to objects and actions, making it
 easier for an LLM to reason over them.
 
+Alongside STRIPS, LMDL covers the common PDDL requirements --- type
+hierarchies, action costs, negative preconditions, conditional effects,
+and numeric fluents --- each an optional, default-empty field that
+compiles to and parses back from its PDDL construct (see :doc:`formats`).
+
 Installation
 ------------
 

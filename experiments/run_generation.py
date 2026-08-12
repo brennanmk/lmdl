@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import json
 import os
 import sys
 import time
@@ -62,9 +61,9 @@ sys.path.insert(0, str(ROOT))
 from lmdl.schema import DomainSchema, load_domain_schema
 from experiments.harness.context import (
     lmdl_domain_context,
-    apb_nl_context,
     pddl_raw_context,
 )
+from experiments.harness.apb import generate_nl_domain, nl_domain_context
 from experiments.harness.generate import (
     StructuredLLMCall,
     evaluate_lmdl_action,
@@ -75,11 +74,12 @@ from experiments.harness.generate import (
     evaluate_pddl_predicates,
 )
 from experiments.harness.metrics import GenerationResult
-from run_experiment import (
+from experiments.harness.runner import (
     DEFAULT_API_KEY_ENV,
     DEFAULT_BASE_URL,
     DOMAIN_CONFIG,
-    apb_encoding_files,
+    add_endpoint_args,
+    append_jsonl,
     make_llm_call,
 )
 
@@ -233,7 +233,7 @@ def run_action_task(
     domain_name: str,
     cfg: dict,
     schema: DomainSchema,
-    encodings: list,
+    apb_nl_domains: list,
     llm_call: Callable[[str], str],
     structured_call: Optional[StructuredLLMCall],
     emit: Callable[[dict], None],
@@ -244,7 +244,8 @@ def run_action_task(
     :param domain_name: The domain to run.
     :param cfg: The domain's file paths from ``DOMAIN_CONFIG``.
     :param schema: The loaded domain schema.
-    :param encodings: The regenerated APB encodings, for the apb_nl pipeline.
+    :param apb_nl_domains: In-process APB NL encodings (one per seed), for the
+        apb_nl pipeline; the target action is held out at render time.
     :param llm_call: One prompt in, one completion out; stateless.
     :param structured_call: The constrained-decoding call, when the
         lmdl_structured pipeline is requested.
@@ -255,7 +256,7 @@ def run_action_task(
         print(f"\n=== {domain_name} / action: {action_name} ===")
         for pipeline in args.pipelines:
             for trial in range(args.n_trials):
-                encoding_file = None
+                apb_seed = None
                 if pipeline == "lmdl":
                     ctx = lmdl_domain_context(schema, exclude_action=action_name)
                     result = evaluate_lmdl_action(
@@ -276,9 +277,11 @@ def run_action_task(
                     )
                 else:
                     if pipeline == "apb_nl":
-                        encoding_file = encodings[apb_trial_counter % len(encodings)]
+                        apb_seed = apb_trial_counter % len(apb_nl_domains)
                         apb_trial_counter += 1
-                        ctx = apb_nl_context(encoding_file, exclude_action=action_name)
+                        ctx = nl_domain_context(
+                            apb_nl_domains[apb_seed], schema, exclude_action=action_name
+                        )
                     else:
                         ctx = pddl_raw_context(cfg["pddl"], exclude_action=action_name)
                     result = evaluate_pddl_action(
@@ -298,7 +301,9 @@ def run_action_task(
                         pipeline,
                         args.model,
                         args.base_url,
-                        apb_encoding=encoding_file.stem if encoding_file else None,
+                        apb_encoding=(
+                            f"seed{apb_seed}" if apb_seed is not None else None
+                        ),
                     )
                 )
                 _print_trial(pipeline, trial, args.n_trials, result)
@@ -374,14 +379,20 @@ def run(args: argparse.Namespace) -> None:
 
         :param rec: The record to serialize.
         """
-        with open(out_path, "a") as f:
-            f.write(json.dumps(rec) + "\n")
+        append_jsonl(out_path, rec)
 
     for domain_name in args.domains:
         cfg = DOMAIN_CONFIG[domain_name]
         schema = load_domain_schema(cfg["schema"])
+        # APB NL encodings generated in process via the same llm_call (one per
+        # seed), so the apb_nl arm has no cross-model preprocessing crutch --
+        # matching the plan experiment.
         needs_apb = "apb_nl" in args.pipelines and "action" in args.tasks
-        encodings = apb_encoding_files(domain_name) if needs_apb else []
+        apb_nl_domains = (
+            [generate_nl_domain(schema, llm_call) for _ in range(args.apb_seeds)]
+            if needs_apb
+            else []
+        )
 
         if "action" in args.tasks:
             run_action_task(
@@ -389,7 +400,7 @@ def run(args: argparse.Namespace) -> None:
                 domain_name,
                 cfg,
                 schema,
-                encodings,
+                apb_nl_domains,
                 llm_call,
                 structured_call,
                 emit,
@@ -405,22 +416,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="LMDL vs PDDL domain-fragment generation experiment"
     )
-    parser.add_argument(
-        "--model",
-        default="openai/gpt-4o",
-        help="Model ID at the endpoint (default: openai/gpt-4o)",
-    )
-    parser.add_argument(
-        "--base-url",
-        default=DEFAULT_BASE_URL,
-        help="Any OpenAI-compatible /v1 endpoint (default: OpenRouter)",
-    )
-    parser.add_argument(
-        "--api-key-env",
-        default=DEFAULT_API_KEY_ENV,
-        help="Env var holding the endpoint's API key "
-        f"(default: {DEFAULT_API_KEY_ENV})",
-    )
+    add_endpoint_args(parser)
     parser.add_argument(
         "--domains", nargs="+", default=list(DOMAIN_CONFIG), choices=list(DOMAIN_CONFIG)
     )
@@ -438,6 +434,12 @@ def main() -> None:
         type=int,
         default=3,
         help="Trials per (target, pipeline) cell (default: 3)",
+    )
+    parser.add_argument(
+        "--apb-seeds",
+        type=int,
+        default=3,
+        help="APB NL encodings generated in-process per domain (default: 3)",
     )
     parser.add_argument(
         "--max-retries",

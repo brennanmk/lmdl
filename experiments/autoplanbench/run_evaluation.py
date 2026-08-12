@@ -2,7 +2,6 @@ import json
 from argparse import ArgumentParser
 from evaluation.evaluate_planning import PlanEvaluator
 
-
 if __name__ == "__main__":
 
     parser = ArgumentParser()

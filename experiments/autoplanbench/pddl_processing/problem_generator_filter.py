@@ -7,7 +7,6 @@ from typing import Union
 from set_env import set_env_vars
 from utils.helpers import find_duplicates
 
-
 set_env_vars()
 
 

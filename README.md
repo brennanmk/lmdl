@@ -33,7 +33,8 @@ experiments/           the LLM study suite — not part of the installed package
   run_all.py           reproduces the full study in its standard config
   run_experiment.py    plan-generation experiment (lmdl / pddl / apb_nl pipelines)
   run_generation.py    action- and predicate-generation experiment
-  run_apb_preprocessing.py   reproduce APB's NL encodings and measure their cost
+  run_repair.py        domain-model repair experiment (lmdl vs pddl)
+  generate_instances.py  write generated instance banks (easy/medium/hard)
   compare_sizes.py     representation size comparison (PDDL vs LMDL vs NL)
   summarize_results.py results table from a .jsonl results file
 ```

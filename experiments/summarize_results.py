@@ -80,6 +80,45 @@ def summarize(records: list[dict]) -> None:
         )
 
 
+def summarize_repair(records: list[dict]) -> None:
+    """Print repair rates per (domain, arm, granularity, distractors).
+
+    Repair records (run_repair.py) carry a different schema from plan/generation
+    records, so they get their own table: recall, spurious edits, behavioral
+    equivalence, and per-arm token counts -- the columns the domain-repair and
+    size-decomposition analyses need.
+
+    :param records: The repair trial records to aggregate.
+    """
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in records:
+        key = (r["domain"], r["arm"], r["granularity"], r.get("n_distractors", 0))
+        groups[key].append(r)
+
+    header = (
+        f"{'domain':<12} {'arm':<5} {'granular':<9} {'distr':>5} {'n':>3}  "
+        f"{'struct%':>7}  {'recall':>6}  {'spurious':>8}  {'equiv%':>6}  "
+        f"{'in_tok':>7}  {'out_tok':>7}"
+    )
+    print(header)
+    print("-" * len(header))
+    for key in sorted(groups):
+        domain, arm, gran, distr = key
+        rs = groups[key]
+        n = len(rs)
+        sv = sum(r["structural_valid"] for r in rs) / n * 100
+        recall = sum(r["recall"] for r in rs) / n
+        spurious = sum(r["spurious_edits"] for r in rs) / n
+        equiv = sum(r["behaviorally_equiv"] for r in rs) / n * 100
+        in_tok = sum(r["input_tokens"] for r in rs) / n
+        out_tok = sum(r["output_tokens"] for r in rs) / n
+        print(
+            f"{domain:<12} {arm:<5} {gran:<9} {distr:>5} {n:>3}  "
+            f"{sv:>6.0f}%  {recall:>6.2f}  {spurious:>8.2f}  {equiv:>5.0f}%  "
+            f"{in_tok:>7.0f}  {out_tok:>7.0f}"
+        )
+
+
 def main() -> None:
     """Load the results file named on the command line and print its summary."""
     if len(sys.argv) < 2:
@@ -88,7 +127,11 @@ def main() -> None:
     if not records:
         sys.exit("no records found")
     print(f"Loaded {len(records)} trials from {sys.argv[1]}\n")
-    summarize(records)
+    # Repair records carry a "granularity" field that plan/generation lack.
+    if "granularity" in records[0]:
+        summarize_repair(records)
+    else:
+        summarize(records)
 
 
 if __name__ == "__main__":

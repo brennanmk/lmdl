@@ -5,7 +5,6 @@ import os
 import re
 from set_env import get_key_openai
 
-
 TEMPLATE_DIR = "configs/templates"
 
 

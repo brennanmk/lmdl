@@ -150,6 +150,42 @@ a goal:
    )
    save_problem_spec(problem, Path("two-boxes.problem.lmdl.json"))
 
+Use PDDL extensions
+-------------------
+
+Actions and domains accept the optional extension fields directly; they
+compile to the matching PDDL requirement and default empty otherwise (see
+:doc:`formats`). A numeric, costed action with a negative precondition:
+
+.. code-block:: python
+
+   from lmdl import (
+       ActionParam, ActionSpec, DomainSchema, FunctionSpec, NumericCondition,
+       NumericEffect, PredicateArg, PrimitiveRegistry, build_domain,
+   )
+
+   schema = DomainSchema(
+       registry=PrimitiveRegistry(sorts=["truck"]),
+       functions={"fuel": FunctionSpec(name="fuel",
+                                       args=[PredicateArg(name="t", type="truck")])},
+   )
+   schema.add_action(
+       ActionSpec(
+           name="drive",
+           params=[ActionParam(name="t", type="truck")],
+           neg_pre=[["broken", "t"]],                                # not broken
+           num_pre=[NumericCondition(op=">=", lhs=["fuel", "t"], rhs=10)],
+           num_effects=[NumericEffect(op="decrease", lhs=["fuel", "t"], rhs=10)],
+           add=[["moved", "t"]],
+           cost=3,
+       )
+   )
+   print(build_domain(schema))   # emits :numeric-fluents, :negative-preconditions, :action-costs
+
+The numeric forward simulator that validates plans over such a domain lives
+in the experiment harness (``experiments/harness/numeric.py``); base LMDL is
+representation and compilation only.
+
 Build an LLM prompt
 -------------------
 

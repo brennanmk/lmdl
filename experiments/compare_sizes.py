@@ -33,27 +33,7 @@ from lmdl.nl import problem_nl
 from lmdl.pddl import load_problem
 from lmdl.schema import DomainSchema, ProblemSpec, load_domain_schema
 from experiments.harness.context import count_tokens, lmdl_domain_context
-
-APB_DATA = ROOT / "experiments" / "autoplanbench" / "data"
-DOMAINS_DIR = ROOT / "experiments" / "domains"
-
-DOMAIN_CONFIG = {
-    "blocksworld": {
-        "schema": DOMAINS_DIR / "blocksworld" / "domain.lmdl.json",
-        "pddl": APB_DATA / "blocksworld" / "domain.pddl",
-        "instances": APB_DATA / "blocksworld" / "adapted_instances",
-    },
-    "gripper": {
-        "schema": DOMAINS_DIR / "gripper" / "domain.lmdl.json",
-        "pddl": APB_DATA / "gripper" / "domain.pddl",
-        "instances": APB_DATA / "gripper" / "adapted_instances",
-    },
-    "logistics": {
-        "schema": DOMAINS_DIR / "logistics" / "domain.lmdl.json",
-        "pddl": APB_DATA / "logistics" / "domain.pddl",
-        "instances": APB_DATA / "logistics" / "adapted_instances",
-    },
-}
+from experiments.harness.runner import DOMAIN_CONFIG
 
 
 @dataclass

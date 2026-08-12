@@ -17,7 +17,6 @@ from utils.paths import (
 )
 from set_env import set_env_vars
 
-
 set_env_vars()
 possible_prefixes = ["", "Now, ", "Next, ", "As the next step, "]
 

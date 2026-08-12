@@ -6,7 +6,6 @@ from pddl_processing.setup_domain import set_up_instance_files
 from pddl_processing.PDDL_describer import PDDLDescriber
 from utils.paths import ORIG_INST_FOLDER
 
-
 """
 Same as run_domain_setup.py but reads the natural language descriptions from file 
 instead of generating them from scratch. Then

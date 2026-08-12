@@ -186,9 +186,9 @@ def evaluate_pddl_action(
 
     :param schema: The domain schema supplying the action's NL description.
     :param action_name: The held-out action to reconstruct.
-    :param context: The domain presentation with the action removed -- either
-        ``pddl_raw_context(path, exclude_action=...)`` or APB's NL encoding
-        via ``apb_nl_context(file, exclude_action=...)``.
+    :param context: The domain presentation with the action removed -- e.g.
+        ``pddl_raw_context(path, exclude_action=...)`` or APB's in-process NL
+        encoding via ``apb.nl_domain_context(nl, schema, exclude_action=...)``.
     :param reference_pddl_path: The benchmark domain file supplying the
         ground-truth action block and the predicate/type universe.
     :param llm_call: One prompt in, one completion out; stateless.

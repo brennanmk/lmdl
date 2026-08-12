@@ -12,7 +12,6 @@ from lmdl.nl import problem_nl
 from lmdl.pddl import load_problem
 from experiments.harness.context import (
     lmdl_domain_context,
-    apb_nl_context,
     pddl_raw_context,
     count_tokens,
 )
@@ -38,13 +37,6 @@ def test_lmdl_context_contains_predicates(blocksworld_schema):
 def test_lmdl_context_zero_arity_predicate(blocksworld_schema):
     ctx = lmdl_domain_context(blocksworld_schema)
     assert "handempty" in ctx.text
-
-
-def test_apb_nl_context_loads():
-    ctx = apb_nl_context(APB_DATA / "blocksworld" / "domain_encoding.txt")
-    assert "pick" in ctx.text.lower()
-    assert ctx.token_count > 0
-    assert ctx.source == "apb_nl"
 
 
 def test_pddl_raw_context_loads():

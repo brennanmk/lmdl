@@ -50,6 +50,48 @@ name followed by parameter names. Each predicate's ``description`` is NL for
 prompts, and its ``template`` renders ground atoms of that predicate as
 sentences by ``{arg}`` substitution.
 
+PDDL feature extensions
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Beyond STRIPS, a profile may use common PDDL requirements. Every extension
+field is optional and defaults empty, so pure-STRIPS profiles are unchanged;
+each compiles to the matching PDDL construct via :func:`~lmdl.pddl.build_domain`
+and parses back via :func:`~lmdl.pddl.domain_from_pddl`.
+
+- **Type hierarchy** (``:typing``) --- a top-level ``supertypes`` map records
+  ``subtype: supertype`` edges; a slot typed with a supertype accepts objects
+  of any subtype. Compiles to ``truck airplane - vehicle`` in ``(:types ...)``.
+
+  .. code-block:: json
+
+     {"sorts": ["vehicle", "truck", "airplane", "location"],
+      "supertypes": {"truck": "vehicle", "airplane": "vehicle"}}
+
+- **Action costs** (``:action-costs``) --- an action's ``cost`` compiles to
+  ``(increase (total-cost) n)`` with a ``(:functions (total-cost))`` block.
+- **Negative preconditions** (``:negative-preconditions``) --- an action's
+  ``neg_pre`` lists atoms that must *not* hold; compiles to ``(not ...)``.
+- **Conditional effects** (``:conditional-effects``) --- ``cond_effects`` is a
+  list of ``{"when": [...], "add": [...], "delete": [...]}`` objects, each
+  applied only when its ``when`` atoms hold; compiles to ``(when ...)``.
+- **Numeric fluents** (``:numeric-fluents``) --- a top-level ``functions`` map
+  declares numeric state variables (like ``predicates`` but numeric-valued);
+  an action's ``num_pre`` holds comparisons and ``num_effects`` holds
+  ``assign``/``increase``/``decrease`` updates. A problem's ``init_num`` gives
+  the initial values.
+
+  .. code-block:: json
+
+     {"functions": {"fuel": {"args": [{"name": "t", "type": "truck"}]}},
+      "actions": {"drive": {
+        "params": [{"name": "t", "type": "truck"}],
+        "pre": [], "add": [["moved", "t"]], "delete": [],
+        "num_pre": [{"op": ">=", "lhs": ["fuel", "t"], "rhs": 10}],
+        "num_effects": [{"op": "decrease", "lhs": ["fuel", "t"], "rhs": 10}]}}}
+
+The JSON Schema below --- generated from the live models --- carries all of
+these fields.
+
 JSON Schema:
 
 .. literalinclude:: _generated/domain-profile.schema.json
@@ -61,7 +103,9 @@ Problem instances (``*.problem.lmdl.json``)
 A problem instance is the direct serialization of
 :class:`~lmdl.schema.ProblemSpec`: objects mapped to their sorts, plus
 ground ``init`` and ``goal`` atoms (arrays of the predicate name followed by
-object names):
+object names). Numeric domains additionally carry ``init_num`` --- a list of
+``{"func": ["fuel", "truck1"], "value": 50}`` entries giving the initial value
+of each ground function term:
 
 .. code-block:: json
 

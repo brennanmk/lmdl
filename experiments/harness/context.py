@@ -1,10 +1,13 @@
 """
 Domain context generators for LLM prompting experiments.
 
-Three representations of the same domain, all designed to be comparable:
+Two representations of the same domain, both designed to be comparable:
   lmdl_domain_context()     derives NL from schema description fields (no LLM needed)
-  apb_nl_context()   loads APB's pre-generated NL from domain_encoding.txt
   pddl_raw_context() returns raw PDDL text (the classic baseline)
+
+The APB NL representation is now generated in process by
+experiments.harness.apb.generate_nl_domain (endpoint-agnostic), not loaded from
+pre-generated files.
 
 lmdl_problem_context() is the problem-side counterpart of lmdl_domain_context: it
 renders a ProblemSpec as NL via the schema's predicate templates (lmdl.nl).
@@ -15,7 +18,6 @@ directly compare context sizes and LLM performance across representations.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -36,11 +38,16 @@ class ContextResult:
 
 
 def count_tokens(text: str, model: str = "gpt-4o") -> int:
-    """Count tokens using tiktoken if available, else fall back to word count.
+    """Count tokens using tiktoken if available, else a char-based estimate.
+
+    The fallback is ``len(text) / 4`` (≈ English/JSON bytes-per-token), *not*
+    word count: our LMDL output is whitespace-free compact JSON, so a word
+    count collapses a multi-thousand-token plan to 1. Install tiktoken for
+    exact counts (it is an optional experiment dependency).
 
     :param text: The text to measure.
     :param model: The model whose tokenizer to use.
-    :returns: The token count (or word count without tiktoken).
+    :returns: The token count (exact with tiktoken, else a ~chars/4 estimate).
     """
     try:
         import tiktoken
@@ -48,7 +55,7 @@ def count_tokens(text: str, model: str = "gpt-4o") -> int:
         enc = tiktoken.encoding_for_model(model)
         return len(enc.encode(text))
     except ImportError:
-        return len(text.split())
+        return max(1, round(len(text) / 4))
 
 
 def lmdl_domain_context(
@@ -98,54 +105,6 @@ def lmdl_problem_context(
     return ContextResult(
         text=text, token_count=count_tokens(text, model), source="lmdl"
     )
-
-
-def apb_nl_context(
-    encoding_file: Path,
-    exclude_action: Optional[str] = None,
-    model: str = "gpt-4o",
-) -> ContextResult:
-    """Load an APB NL domain encoding (a domain_encoding*.txt file).
-
-    APB generates these from the PDDL domain via an LLM preprocessing step;
-    experiments/run_apb_preprocessing.py reproduces that step per seed and
-    measures its token cost.
-
-    :param encoding_file: The encoding to load.
-    :param exclude_action: Optionally strip the held-out action's lines for
-        a fair comparison.
-    :param model: The model whose tokenizer measures the context.
-    :returns: The loaded context and its token count.
-    :raises FileNotFoundError: If the encoding file does not exist.
-    """
-    if not encoding_file.exists():
-        raise FileNotFoundError(f"APB domain encoding not found: {encoding_file}")
-    text = encoding_file.read_text().strip()
-
-    if exclude_action is not None:
-        text = _strip_action_from_apb_encoding(text, exclude_action)
-
-    return ContextResult(
-        text=text, token_count=count_tokens(text, model), source="apb_nl"
-    )
-
-
-def _strip_action_from_apb_encoding(text: str, action_name: str) -> str:
-    """Remove lines mentioning the excluded action from APB's NL encoding.
-
-    APB's encoding has action names in natural language form (e.g. "pick up",
-    "put down"), not in PDDL kebab-case. We match on the action name normalized
-    to a simple pattern so both forms are caught.
-
-    :param text: The full encoding text.
-    :param action_name: The held-out action, in PDDL spelling.
-    :returns: The encoding without lines mentioning the action.
-    """
-    # Normalize: "pick-up" → "pick up", "load-truck" → "load truck"
-    nl_name = action_name.replace("-", " ").replace("_", " ").lower()
-    pattern = re.compile(re.escape(nl_name), re.IGNORECASE)
-    kept = [line for line in text.splitlines() if not pattern.search(line)]
-    return "\n".join(kept)
 
 
 def pddl_raw_context(

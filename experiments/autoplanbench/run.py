@@ -9,7 +9,6 @@ from utils.create_step_commands import (
     create_files_planning,
 )
 
-
 if __name__ == "__main__":
 
     # Set up parser

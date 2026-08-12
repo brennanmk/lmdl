@@ -96,15 +96,27 @@ FORMATS_RST = Path(__file__).parent.parent / "docs" / "formats.rst"
 
 def test_domain_profile_schema_shape():
     schema = domain_profile_json_schema()
-    assert set(schema["properties"]) == {"sorts", "predicates", "actions"}
+    assert set(schema["properties"]) == {
+        "sorts",
+        "supertypes",
+        "predicates",
+        "functions",
+        "actions",
+    }
     pred = schema["properties"]["predicates"]["additionalProperties"]
     act = schema["properties"]["actions"]["additionalProperties"]
     # names live in the JSON keys, not the values
     assert "name" not in pred["properties"]
     assert "name" not in act["properties"]
     assert set(act["properties"]) >= {"params", "pre", "add", "delete"}
-    # the arg/param component models are hoisted to the root $defs
-    assert {"PredicateArg", "ActionParam"} <= set(schema["$defs"])
+    # the PDDL-extension fields are advertised on the action schema
+    assert {"neg_pre", "cond_effects", "num_pre", "num_effects", "cost"} <= set(
+        act["properties"]
+    )
+    # the arg/param and extension component models are hoisted to the root $defs
+    assert {"PredicateArg", "ActionParam", "CondEffect", "NumericCondition"} <= set(
+        schema["$defs"]
+    )
 
 
 def test_shipped_profiles_validate_against_schema():
@@ -116,7 +128,14 @@ def test_shipped_profiles_validate_against_schema():
 
 def test_problem_spec_schema_shape():
     schema = ProblemSpec.model_json_schema()
-    assert set(schema["properties"]) == {"name", "domain", "objects", "init", "goal"}
+    assert set(schema["properties"]) == {
+        "name",
+        "domain",
+        "objects",
+        "init",
+        "init_num",
+        "goal",
+    }
 
 
 def _docs_json_blocks() -> list:
@@ -129,16 +148,29 @@ def _docs_json_blocks() -> list:
 
 
 def test_docs_format_examples_are_valid(tmp_path):
-    """The inline examples on the formats page must load for real."""
+    """Every JSON example on the formats page must load for real.
+
+    Blocks are classified as problems (they carry ``objects``/``init``/
+    ``goal``) or domain profiles (everything else, including the extension
+    fragments), and each is loaded through the real loader.
+    """
     blocks = _docs_json_blocks()
-    assert len(blocks) == 2
-    profile, problem = blocks
+    assert len(blocks) >= 2
 
-    path = tmp_path / "shoebox.lmdl.json"
-    path.write_text(json.dumps(profile))
-    schema = load_domain_schema(path)
-    assert schema.actions["open-box"].pre == [["closed", "b"]]
-    assert schema.predicates["open"].template == "box {b} is open"
+    profiles, problems = [], []
+    for block in blocks:
+        if {"objects", "init", "goal"} & set(block):
+            problems.append(ProblemSpec.model_validate(block))
+        else:
+            path = tmp_path / "d.lmdl.json"
+            path.write_text(json.dumps(block))
+            profiles.append(load_domain_schema(path))
 
-    spec = ProblemSpec.model_validate(problem)
-    assert spec.goal_atoms() == (("open", "a"),)
+    # the canonical minimal profile and problem are among the examples
+    assert any(
+        "open-box" in p.actions
+        and p.predicates.get("open")
+        and p.predicates["open"].template == "box {b} is open"
+        for p in profiles
+    )
+    assert any(pr.goal_atoms() == (("open", "a"),) for pr in problems)

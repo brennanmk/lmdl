@@ -17,7 +17,6 @@ from experiments.harness.context import (
     ContextResult,
     lmdl_domain_context,
     lmdl_problem_context,
-    apb_nl_context,
     pddl_raw_context,
     count_tokens,
 )
@@ -36,13 +35,30 @@ from experiments.harness.generate import (
     evaluate_lmdl_predicates,
     evaluate_pddl_predicates,
 )
-from experiments.harness.simulate import simulate_plan
+from experiments.harness.simulate import simulate_plan, plan_cost
+from experiments.harness.repair import (
+    Defect,
+    RepairInstance,
+    RepairScore,
+    atom_loci,
+    behavioral_equivalence,
+    inject,
+    introduces_type_error,
+    pad_domain,
+    score_repair,
+    type_valid,
+    type_violations,
+)
+from experiments.harness.repair_eval import (
+    RepairTrial,
+    evaluate_lmdl_repair,
+    evaluate_pddl_repair,
+)
 
 __all__ = [
     "ContextResult",
     "lmdl_domain_context",
     "lmdl_problem_context",
-    "apb_nl_context",
     "pddl_raw_context",
     "count_tokens",
     "TrialResult",
@@ -58,4 +74,19 @@ __all__ = [
     "evaluate_lmdl_structured_action",
     "evaluate_lmdl_structured_predicates",
     "simulate_plan",
+    "plan_cost",
+    "Defect",
+    "RepairInstance",
+    "RepairScore",
+    "RepairTrial",
+    "atom_loci",
+    "behavioral_equivalence",
+    "inject",
+    "introduces_type_error",
+    "pad_domain",
+    "score_repair",
+    "type_valid",
+    "type_violations",
+    "evaluate_lmdl_repair",
+    "evaluate_pddl_repair",
 ]

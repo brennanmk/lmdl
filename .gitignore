@@ -25,6 +25,10 @@ htmlcov/
 # Experiment outputs
 results/
 
+# Generated benchmark instance banks (reproducible from seed via
+# experiments/generate_instances.py)
+experiments/generated/
+
 # Built documentation
 docs/_build/
 docs/_generated/
